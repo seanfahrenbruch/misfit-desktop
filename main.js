@@ -14,6 +14,7 @@ function log(...parts) {
 const PORTAL = !app.isPackaged && process.env.MISFIT_PORTAL ? process.env.MISFIT_PORTAL : "https://portal.misfitcreatives.site";
 const TRUSTED_ORIGINS = new Set([new URL(PORTAL).origin, "https://txzzuflocnjypdbcvjox.supabase.co"]);
 const OFFLINE_PAGE = path.join(__dirname, "offline.html");
+const LOADING_PAGE = path.join(__dirname, "loading.html");
 
 // Compared by origin, not by string prefix: "https://portal.misfitcreatives.site.evil.com" and
 // "https://portal.misfitcreatives.site@evil.com" both start with the portal address.
@@ -61,7 +62,11 @@ function createWindow() {
       backgroundThrottling: true,
     },
   });
-  win.loadURL(PORTAL);
+  // Open the connections to the portal and its database now, in parallel with the window appearing, so the first request
+  // doesn't also pay for DNS, TCP and TLS set-up (the slowest part on a weak connection).
+  for (const origin of TRUSTED_ORIGINS) win.webContents.session.preconnect({ url: origin, numSockets: 4 });
+  // Show a local "opening" page at once (instead of an empty window) and load the portal behind it.
+  win.loadFile(LOADING_PAGE).catch(() => {}).finally(() => { if (win && !win.isDestroyed()) win.loadURL(PORTAL); });
   // No connection (or the portal is down): show a friendly page instead of a blank blue window, and keep
   // trying in the background so it recovers by itself.
   let retryTimer = null;

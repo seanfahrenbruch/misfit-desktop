@@ -1,12 +1,12 @@
 {
   "name": "misfit-desktop",
-  "version": "1.3.7",
+  "version": "1.3.8",
   "description": "Misfit Creatives desktop app",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "build": "electron-packager . \"Misfit Creatives\" --platform=darwin --arch=arm64 --icon=icon --app-bundle-id=site.misfitcreatives.desktop --out=.dist --overwrite --prune=true --ignore=\"^/\\.?dist\"",
+    "build": "electron-packager . \"Misfit Creatives\" --platform=darwin --arch=arm64 --icon=icon --app-bundle-id=site.misfitcreatives.desktop --out=.dist --overwrite --prune=true --ignore=\"^/\\.?dist\" && codesign --force --deep --sign - --identifier site.misfitcreatives.desktop \".dist/Misfit Creatives-darwin-arm64/Misfit Creatives.app\"",
     "dmg": "dmgbuild -s dmg-settings.py \"Misfit Creatives\" .dist/Misfit-Creatives-mac.dmg"
   },
   "devDependencies": {
