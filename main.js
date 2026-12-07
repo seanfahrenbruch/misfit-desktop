@@ -160,9 +160,9 @@ function createWindow() {
   // Links to other sites open in the normal browser; the portal stays in the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isPortalUrl(url)) return { action: "allow" };
-    // A sign-in pop-up (e.g. Facebook's login dialog) opens in this window instead of the browser, so the connect flow stays together.
+    // A sign-in page opens in the sign-in window (see openSignIn), not the browser.
     if (isOAuthUrl(url)) {
-      win.loadURL(url);
+      openSignIn(url);
       return { action: "deny" };
     }
     // Only web and mail links are handed to the system; any other kind of address (a file or app link) is dropped.
@@ -172,9 +172,21 @@ function createWindow() {
   win.webContents.on("will-navigate", (event, url) => {
     // The offline page (a local file) sends people back to the portal.
     if (url.startsWith("file:")) return;
-    if (!isTrustedUrl(url) && !isOAuthUrl(url)) {
+    if (isOAuthUrl(url)) {
+      event.preventDefault();
+      openSignIn(url);
+    } else if (!isTrustedUrl(url)) {
       event.preventDefault();
       if (/^https?:/i.test(url)) shell.openExternal(url);
+    }
+  });
+
+  // The portal's "Connect" link answers with a redirect to Facebook (etc.). Catch that redirect and show the sign-in in its own window.
+  // The portal's one-time sign-in cookie is already saved by then, and the sign-in window shares this window's cookies.
+  win.webContents.on("will-redirect", (event, url) => {
+    if (isOAuthUrl(url)) {
+      event.preventDefault();
+      openSignIn(url);
     }
   });
 
@@ -185,6 +197,51 @@ function createWindow() {
       win.hide();
     }
   });
+}
+
+// Where a social account is connected: a normal, solid window (Facebook and others don't draw properly inside the see-through
+// app window), sharing the app's cookies so the portal recognises the sign-in when it finishes. When the sign-in lands back on the
+// portal, that page is opened in the main window and this one closes. Closing it by hand cancels the connection.
+let signInWin = null;
+function openSignIn(url) {
+  if (signInWin && !signInWin.isDestroyed()) {
+    signInWin.loadURL(url);
+    signInWin.focus();
+    return;
+  }
+  signInWin = new BrowserWindow({
+    width: 560,
+    height: 780,
+    title: "Sign in to connect",
+    backgroundColor: "#ffffff",
+    parent: win && !win.isDestroyed() ? win : undefined,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  const w = signInWin;
+  const route = (event, target) => {
+    if (isPortalUrl(target)) {
+      event.preventDefault();
+      if (win && !win.isDestroyed()) {
+        win.show();
+        win.loadURL(target);
+      }
+      w.destroy();
+    } else if (!isOAuthUrl(target)) {
+      event.preventDefault();
+      if (/^https?:/i.test(target)) shell.openExternal(target);
+    }
+  };
+  w.webContents.on("will-redirect", route);
+  w.webContents.on("will-navigate", route);
+  w.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (isOAuthUrl(target)) w.loadURL(target);
+    else if (/^https?:/i.test(target)) shell.openExternal(target);
+    return { action: "deny" };
+  });
+  w.on("closed", () => {
+    if (signInWin === w) signInWin = null;
+  });
+  w.loadURL(url);
 }
 
 function showWindow(url) {
