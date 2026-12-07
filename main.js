@@ -32,6 +32,20 @@ function isPortalUrl(url) {
     return false;
   }
 }
+// Sign-in pages for connecting social accounts (Facebook / Instagram / Threads, TikTok, YouTube). These stay inside the app window so
+// the whole sign-in finishes where the portal's one-time sign-in cookie lives. If a sign-in page was sent to the normal browser, the
+// browser finished the flow without that cookie and the portal said "try connecting again". Used ONLY to decide where a page opens;
+// it never makes these sites "trusted" (see isTrustedUrl, which gates the window buttons).
+const OAUTH_HOSTS = ["facebook.com", "instagram.com", "threads.net", "threads.com", "accounts.google.com", "tiktok.com"];
+function isOAuthUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return false;
+    return OAUTH_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith("." + h));
+  } catch {
+    return false;
+  }
+}
 const ICON = path.join(__dirname, "icon.png");
 
 let win = null;
@@ -146,6 +160,11 @@ function createWindow() {
   // Links to other sites open in the normal browser; the portal stays in the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isPortalUrl(url)) return { action: "allow" };
+    // A sign-in pop-up (e.g. Facebook's login dialog) opens in this window instead of the browser, so the connect flow stays together.
+    if (isOAuthUrl(url)) {
+      win.loadURL(url);
+      return { action: "deny" };
+    }
     // Only web and mail links are handed to the system; any other kind of address (a file or app link) is dropped.
     if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
@@ -153,7 +172,7 @@ function createWindow() {
   win.webContents.on("will-navigate", (event, url) => {
     // The offline page (a local file) sends people back to the portal.
     if (url.startsWith("file:")) return;
-    if (!isTrustedUrl(url)) {
+    if (!isTrustedUrl(url) && !isOAuthUrl(url)) {
       event.preventDefault();
       if (/^https?:/i.test(url)) shell.openExternal(url);
     }
